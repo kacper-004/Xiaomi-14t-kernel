@@ -19,8 +19,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang-17 lld-17 llvm-17 bc bison flex libssl-dev libelf-dev ccache
-          sudo fallocate -l 16G /swapfile && sudo chmod 600 /swapfile
-          sudo mkswap /swapfile && sudo swapon /swapfile
 
       - name: Pobierz ACK
         run: |
