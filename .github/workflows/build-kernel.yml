@@ -18,7 +18,7 @@ jobs:
       - name: Narzedzia
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang-17 lld-17 llvm-17 bc bison flex libssl-dev libelf-dev ccache
+          sudo apt-get install -y clang-17 lld-17 llvm-17 bc bison flex libssl-dev libelf-dev ccache dwarves
 
       - name: Pobierz ACK
         run: |
@@ -47,13 +47,20 @@ jobs:
       - name: Build
         working-directory: kernel
         run: |
-          make O=out ARCH=arm64 LLVM=-17 -j$(nproc) Image
+          set -o pipefail
+          make O=out ARCH=arm64 LLVM=-17 -j$(nproc) Image 2>&1 | tee ../build.log || {
+            echo "=========== PRAWDZIWE BLEDY ==========="
+            grep -nE "error:|\*\*\*|Error [0-9]|undefined|No such file" ../build.log | head -40
+            exit 1
+          }
           ls -lh out/arch/arm64/boot/Image
           grep -a "Linux version" out/arch/arm64/boot/Image | head -1 || true
 
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: Image-14t
           path: |
             kernel/out/arch/arm64/boot/Image
-            kernel/out/.config        
+            kernel/out/.config
+            build.log
