@@ -2,9 +2,12 @@ name: build-kernel-14t
 on:
   workflow_dispatch:
     inputs:
+      ack_repo:
+        description: "Repo ACK (mirror GitHub albo android.googlesource.com)"
+        default: "https://github.com/aosp-mirror/kernel_common.git"
       ack_branch:
-        description: "Galaz ACK (np. android14-6.1 albo android14-6.1-2025-09)"
-        default: "android14-6.1"
+        description: "Galaz ACK (stock 6.1.157 = android14-6.1-2025-12, nowsze 6.1.172 = android14-6.1-2026-06)"
+        default: "android14-6.1-2025-12"
       tweaks:
         description: "Dodaj tweaki (BBR, IP_SET): true/false"
         default: "false"
@@ -23,7 +26,7 @@ jobs:
       - name: Pobierz ACK
         run: |
           git clone --depth=1 -b "${{ inputs.ack_branch }}" \
-            https://github.com/aosp-mirror/kernel_common.git kernel
+            "${{ inputs.ack_repo }}" kernel
           head -6 kernel/Makefile
 
       - name: Config (stockowy + bez LTO)
@@ -64,3 +67,4 @@ jobs:
             kernel/out/arch/arm64/boot/Image
             kernel/out/.config
             build.log
+            
