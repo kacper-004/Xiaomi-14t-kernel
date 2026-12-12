@@ -59,6 +59,43 @@ jobs:
           ls -lh out/arch/arm64/boot/Image
           grep -a "Linux version" out/arch/arm64/boot/Image | head -1 || true
 
+      - name: AnyKernel3 zip (do flashowania)
+        run: |
+          VER=$(cat kernel/out/include/config/kernel.release)
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git ak3
+          rm -rf ak3/.git ak3/modules/* ak3/patch/* ak3/ramdisk/*
+          cp kernel/out/arch/arm64/boot/Image ak3/Image
+          cat > ak3/anykernel.sh <<EOF
+          ### AnyKernel3 - Xiaomi 14T (degas), sam kernel, ramdisk bez zmian
+          properties() { '
+          kernel.string=Custom GKI $VER for Xiaomi 14T (degas)
+          do.devicecheck=0
+          do.modules=0
+          do.systemless=0
+          do.cleanup=1
+          do.cleanuponabort=0
+          device.name1=
+          supported.versions=
+          supported.patchlevels=
+          supported.vendorpatchlevels=
+          '; }
+          BLOCK=boot;
+          IS_SLOT_DEVICE=auto;
+          RAMDISK_COMPRESSION=auto;
+          PATCH_VBMETA_FLAG=auto;
+          . tools/ak3-core.sh;
+          split_boot;
+          flash_boot;
+          EOF
+          sed -i 's/^          //' ak3/anykernel.sh
+          cd ak3 && zip -r9 "../AK3-14t-$VER.zip" . -x ".git*" "README.md"
+          cd .. && ls -lh AK3-14t-*.zip
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AnyKernel3-14t
+          path: AK3-14t-*.zip
+
       - uses: actions/upload-artifact@v4
         if: always()
         with:
