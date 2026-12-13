@@ -11,6 +11,9 @@ on:
       tweaks:
         description: "Dodaj tweaki (BBR, IP_SET): true/false"
         default: "false"
+      kernel_name:
+        description: "Nazwa kernela (dopisywana do wersji, bez spacji)"
+        default: "Performance-Kernel-4-degas-By-KacperPorts"
       susfs:
         description: "Nalozyc lataki SUSFS (gki-android14-6.1): true/false"
         default: "false"
@@ -62,6 +65,7 @@ jobs:
         working-directory: kernel
         env:
           EXTRA_CONFIG: ${{ inputs.extra_config }}
+          KERNEL_NAME: ${{ inputs.kernel_name }}
         run: |
           mkdir -p out
           cp ../stock_config out/.config
@@ -70,22 +74,33 @@ jobs:
           #  - MODULE_SIG_PROTECT/MODULE_SIG off: nasz klucz nie pasuje do podpisow stockowych modulow
           scripts/config --file out/.config -d TRIM_UNUSED_KSYMS -d MODULE_SIG_PROTECT \
             -d MODULE_SIG -d MODULE_SIG_ALL -u UNUSED_KSYMS_WHITELIST
+          # nazwa kernela widoczna w uname -r (bez hasha i "-dirty")
+          scripts/config --file out/.config --set-str LOCALVERSION "-${KERNEL_NAME}" -d LOCALVERSION_AUTO
           make O=out ARCH=arm64 LLVM=-17 olddefconfig
           if [ "${{ inputs.tweaks }}" = "true" ]; then
-            # MGLRU, DAMON, kyber i fq stock juz ma. Dodajemy tylko to, czego brak:
-            scripts/config --file out/.config -e TCP_CONG_BBR --set-str DEFAULT_TCP_CONG bbr \
-              -e IP_SET -e IP_SET_HASH_IP -e IP_SET_HASH_NET
+            # MGLRU, DAMON, kyber, BFQ, fq, fq_codel i NF_NAT stock juz ma. Dodajemy to, czego brak.
+            # Zasada: tylko siec i pamiec, bez zmian planisty, HZ i struktur rdzenia (zeby nie psuc modulow).
+            scripts/config --file out/.config \
+              -e TCP_CONG_BBR --set-str DEFAULT_TCP_CONG bbr \
+              -e NET_SCH_CAKE \
+              -e IP_SET -e IP_SET_HASH_IP -e IP_SET_HASH_NET -e IP_SET_HASH_IPPORT -e NETFILTER_XT_SET \
+              -e IP6_NF_NAT -e IP6_NF_TARGET_MASQUERADE \
+              -e NETFILTER_XT_TARGET_HL \
+              -e DAMON_PADDR -e DAMON_RECLAIM
           fi
           if [ -n "$EXTRA_CONFIG" ]; then
             scripts/config --file out/.config $EXTRA_CONFIG
           fi
           make O=out ARCH=arm64 LLVM=-17 olddefconfig
+          echo "=== KONTROLA OPCJI ==="
+          grep -E "^CONFIG_LOCALVERSION" out/.config
+          grep -E "^CONFIG_(KSU|TCP_CONG_BBR|DEFAULT_TCP_CONG|NET_SCH_CAKE|IP_SET|IP6_NF_NAT|NETFILTER_XT_TARGET_HL|DAMON_RECLAIM|LRU_GEN|MODULE_SIG_PROTECT|TRIM_UNUSED_KSYMS)[= ]" out/.config || true
 
       - name: Build
         working-directory: kernel
         run: |
           set -o pipefail
-          make O=out ARCH=arm64 LLVM=-17 -j$(nproc) Image 2>&1 | tee ../build.log || {
+          make O=out ARCH=arm64 LLVM=-17 KCFLAGS="-mtune=cortex-a715" -j$(nproc) Image 2>&1 | tee ../build.log || {
             echo "=========== PRAWDZIWE BLEDY ==========="
             grep -nE "error:|\*\*\*|Error [0-9]|undefined|No such file" ../build.log | head -40
             exit 1
@@ -102,7 +117,7 @@ jobs:
           cat > ak3/anykernel.sh <<EOF
           ### AnyKernel3 - Xiaomi 14T (degas), sam kernel, ramdisk bez zmian
           properties() { '
-          kernel.string=Custom GKI $VER for Xiaomi 14T (degas)
+          kernel.string=$VER for Xiaomi 14T (degas)
           do.devicecheck=0
           do.modules=0
           do.systemless=0
