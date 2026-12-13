@@ -11,6 +11,15 @@ on:
       tweaks:
         description: "Dodaj tweaki (BBR, IP_SET): true/false"
         default: "false"
+      susfs:
+        description: "Nalozyc lataki SUSFS (gki-android14-6.1): true/false"
+        default: "false"
+      ksu_cmd:
+        description: "Komenda integracji roota z README (np. curl ... setup.sh | bash). Puste = bez roota"
+        default: ""
+      extra_config:
+        description: "Dodatkowe opcje configu dla scripts/config, np. -e KSU -e KSU_SUSFS. Puste = nic"
+        default: ""
 
 jobs:
   build:
@@ -31,8 +40,28 @@ jobs:
             "${{ inputs.ack_repo }}" kernel
           head -6 kernel/Makefile
 
+      - name: Root i SUSFS (opcjonalnie)
+        if: ${{ inputs.ksu_cmd != '' || inputs.susfs == 'true' }}
+        working-directory: kernel
+        env:
+          KSU_CMD: ${{ inputs.ksu_cmd }}
+          DO_SUSFS: ${{ inputs.susfs }}
+        run: |
+          set -e
+          if [ "$DO_SUSFS" = "true" ]; then
+            git clone --depth=1 -b gki-android14-6.1 https://gitlab.com/simonpunk/susfs4ksu.git ../susfs
+            cp -r ../susfs/kernel_patches/fs/. fs/
+            cp -r ../susfs/kernel_patches/include/linux/. include/linux/
+            patch -p1 --no-backup-if-mismatch < ../susfs/kernel_patches/50_add_susfs_in_gki-android14-6.1.patch
+          fi
+          if [ -n "$KSU_CMD" ]; then
+            bash -c "$KSU_CMD"
+          fi
+
       - name: Config (stockowy + bez LTO)
         working-directory: kernel
+        env:
+          EXTRA_CONFIG: ${{ inputs.extra_config }}
         run: |
           mkdir -p out
           cp ../stock_config out/.config
@@ -46,6 +75,9 @@ jobs:
             # MGLRU, DAMON, kyber i fq stock juz ma. Dodajemy tylko to, czego brak:
             scripts/config --file out/.config -e TCP_CONG_BBR --set-str DEFAULT_TCP_CONG bbr \
               -e IP_SET -e IP_SET_HASH_IP -e IP_SET_HASH_NET
+          fi
+          if [ -n "$EXTRA_CONFIG" ]; then
+            scripts/config --file out/.config $EXTRA_CONFIG
           fi
           make O=out ARCH=arm64 LLVM=-17 olddefconfig
 
@@ -106,4 +138,3 @@ jobs:
             kernel/out/arch/arm64/boot/Image
             kernel/out/.config
             build.log
-            
